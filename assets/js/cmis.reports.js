@@ -885,11 +885,37 @@ $.wms.reports = (function() {
         return hex;
     }
 
+    function __carryRead(key) {
+        try {
+            if (key && window.sessionStorage) {
+                return sessionStorage.getItem(key) || '';
+            }
+        } catch (e) {}
+        return '';
+    }
+
+    function __carryStore(key, runId) {
+        try {
+            if (key && runId && window.sessionStorage) {
+                sessionStorage.setItem(key, runId);
+            }
+        } catch (e) {}
+    }
+
+    function __carryClear(key) {
+        try {
+            if (key && window.sessionStorage) {
+                sessionStorage.removeItem(key);
+            }
+        } catch (e) {}
+    }
+
     function __resetCarryOverModal() {
         $("#carryover-processing").show();
         $("#carryover-error").hide().text('');
-        $("#carryover-footer").hide();
-        $(".carryover-close").hide();
+		$("#carryover-footer").hide();
+		$(".carryover-close").hide();
+		$("#carryover-leave").hide();
         $("#carryover-bar").css({width: '0%', background: '#337ab7'}).text('0%').attr('aria-valuenow', 0);
         $("#carryover-status").text('Starting carry over...');
         $("#carryover-retry").text('Retry carry over');
@@ -909,63 +935,293 @@ $.wms.reports = (function() {
         $(".carryover-close").show();
     }
 
-    function __finishCarryOver() {
-        __setCarryOverProgress(1, 1, 'Carry over finished.');
+    function __finishCarryOver(message) {
+        __setCarryOverProgress(1, 1, message || 'Carry over finished.');
         $("#carryover-bar").css('background', '#5cb85c');
         setTimeout(function() {
             location.reload();
         }, 1200);
     }
 
-    function __runCmisCarryOver(url, payload) {
-        var runId = __carryOverRunId();
-        var knownTotal = 0;
-        function retryFrom(step, label) {
-            __carryRetry = function() {
-                __resetCarryOverModal();
-                go(step);
-            };
-            __showCarryOverError(
-                label ? ('Carry over stopped at ' + label + '. Tables that already finished were saved.') : 'Carry over stopped before this table finished. Tables that already finished were saved.',
-                label ? ('Retry ' + label) : 'Retry this table'
-            );
+    function __carryOverWorkUrl(path) {
+        var base = (typeof CarryOver_api === 'string' && CarryOver_api) ? CarryOver_api : '/ppa-cmis-carryover/';
+        return base + path;
+    }
+
+    function __runCmisCarryOver(workUrl, statusUrl, payload, hooks) {
+        hooks = hooks || {};
+        if (typeof statusUrl !== 'string') {
+            hooks = payload || {};
+            payload = statusUrl || {};
+            statusUrl = workUrl;
         }
-        function go(step) {
-            var body = $.extend({}, payload, {step: step, runId: runId});
-            if (knownTotal > 0) {
-                __setCarryOverProgress(step, knownTotal, 'Carrying over the next table (' + (step + 1) + ' of ' + knownTotal + ')...');
-            } else {
-                __setCarryOverProgress(0, 1, 'Starting carry over...');
+        var runId = hooks.runId || __carryRead(hooks.storageKey);
+        if (!runId || !/^[a-f0-9]{16}$/.test(runId)) {
+            runId = __carryOverRunId();
+        }
+        __carryStore(hooks.storageKey, runId);
+        var onlyStep = (typeof hooks.onlyStep === 'number') ? hooks.onlyStep : null;
+		var seenTick = null;
+		var stopped = false;
+		var place = {step: onlyStep === null ? 0 : onlyStep, offset: 0};
+		if (hooks.onRun) {
+			hooks.onRun(runId);
+		}
+		function showLeave(show) {
+			var button = $("#carryover-leave");
+			if (!button.length || !hooks.approvalId) {
+				return;
+			}
+			button.toggle(!!show);
+		}
+		function leaveQueue() {
+			if (stopped) {
+				return;
+			}
+			if (!window.confirm("Close this wait and return the form to New? You can approve it again later.")) {
+				return;
+			}
+			stopped = true;
+			showLeave(false);
+			var body = $.extend({}, payload, {
+				step: place.step,
+				offset: place.offset || 0,
+				runId: runId,
+				action: "cancel",
+				approvalId: hooks.approvalId,
+				formTable: hooks.formTable,
+				updatedBy: $.cookie("USER_ID")
+			});
+			$.wms.executeExternalPost(statusUrl, JSON.stringify(body)).done(function (result) {
+				if (result && result.status === "CANCELLED") {
+					__carryClear(hooks.storageKey);
+					var audit = {
+						created_by: $.cookie("USER_ID"),
+						module: "CASELOAD",
+						action: "Returned to New: Form: " + (hooks.formTable || "") + ", Field: " + (payload.field_office || "")
+					};
+					$.wms.executeExternalPost("/ppa-cmis-api_origin/wsv1/Cmis/AuditInsert", JSON.stringify(audit));
+					location.reload();
+					return;
+				}
+				stopped = false;
+				if (result && (result.status === "RUNNING" || result.status === "ABSENT")) {
+					showLeave(false);
+					paint(null, result.message || "Carry over has started for this office.");
+					resume(place.step, place.offset);
+					return;
+				}
+				showLeave(true);
+				paint(null, (result && result.message) ? result.message : "The form could not be returned to New. This office is still waiting.");
+			});
+		}
+		$("#carryover-leave").off("click.carry").on("click.carry", leaveQueue);
+        function paint(result, label) {
+            if (hooks.setProgress) {
+                hooks.setProgress(result, label);
+                return;
             }
-            $.wms.executeExternalPost(url, JSON.stringify(body)).done(function (result) {
+            if (!result) {
+                if (label) {
+                    $("#carryover-status").text(label);
+                }
+                return;
+            }
+            __setCarryOverProgress(result.done || 0, result.total || 1, label);
+        }
+        function fail(message, retryLabel, step, offset, startAgain) {
+            showLeave(false);
+            __carryRetry = function() {
+                if (hooks.reset) {
+                    hooks.reset();
+                } else {
+                    __resetCarryOverModal();
+                }
+                if (startAgain) {
+                    go(step, offset);
+                } else {
+                    resume(step, offset);
+                }
+            };
+            if (hooks.onError) {
+                hooks.onError(message, retryLabel);
+            } else {
+                __showCarryOverError(message, retryLabel || 'Retry carry over');
+            }
+        }
+        function queuedText(result) {
+            if (result && result.message) {
+                return result.message;
+            }
+            var pos = (result && result.position) ? result.position : 1;
+            if (pos <= 1) {
+                return 'This office is next. The carry-over will start automatically—just keep this window open.';
+            }
+            var ahead = pos - 1;
+            var offices = ahead === 1 ? '1 office ahead' : (ahead + ' offices ahead');
+            return offices + ' of this one. The carry-over will start automatically—just keep this window open.';
+        }
+        function tableText(result) {
+            var total = result.total || 1;
+            var stepNo = (typeof result.step === 'number' ? result.step : 0) + 1;
+            if (stepNo > total) {
+                stepNo = total;
+            }
+            if (stepNo < 1) {
+                stepNo = 1;
+            }
+            var name = result.label || 'this table';
+            if (result.tableFinished) {
+                var doneNo = result.done || stepNo;
+                if (doneNo > total) {
+                    doneNo = total;
+                }
+                return name + ' is done, table ' + doneNo + ' of ' + total + '.';
+            }
+            return 'Carrying over ' + name + ', table ' + stepNo + ' of ' + total + '.';
+        }
+        function succeed(result) {
+            showLeave(false);
+            if (result.finished) {
+                __carryClear(hooks.storageKey);
+                var finishedText = (result && result.message) ? String(result.message).replace('CARRYOVER SUCCESSFULLY', 'Carry over finished.') : 'Carry over finished.';
+                if (hooks.onFinished) {
+                    hooks.onFinished(result);
+                } else {
+                    __finishCarryOver(finishedText);
+                }
+                return;
+            }
+            paint(result, tableText(result));
+            go(result.step, result.offset);
+        }
+        function resume(step, offset) {
+            if (stopped) {
+                return;
+            }
+            place.step = step;
+            place.offset = offset || 0;
+            var body = $.extend({}, payload, {step: step, offset: offset || 0, runId: runId, action: 'status'});
+            if (onlyStep !== null) {
+                body.onlyStep = onlyStep;
+            }
+            $.wms.executeExternalPost(statusUrl, JSON.stringify(body)).done(function (result) {
+                if (stopped) {
+                    return;
+                }
+                if (result && typeof result.step === "number") {
+                    place.step = result.step;
+                    place.offset = result.offset || 0;
+                }
                 if (!result || result.status === 'ERROR') {
-                    retryFrom(step);
+                    paint(null);
+                    setTimeout(function() { resume(step, offset); }, 2000);
+                    return;
+                }
+                if (result.status === 'CANCELLED') {
+                    stopped = true;
+                    showLeave(false);
+                    __carryClear(hooks.storageKey);
+                    if (hooks.approvalId) {
+                        location.reload();
+                    }
+                    return;
+                }
+                if (result.status === 'BUSY' && result.reason === 'office') {
+                    fail(result.message || 'A carry over for this field office is already in progress.', 'Retry carry over', step, offset, true);
+                    return;
+                }
+                if (result.status === 'QUEUED') {
+                    showLeave(true);
+                    paint(result, queuedText(result));
+                    if ((result.position || 1) === 1) {
+                        setTimeout(function() { go(result.step, result.offset); }, 2000);
+                    } else {
+                        setTimeout(function() { resume(result.step, result.offset); }, 2000);
+                    }
+                    return;
+                }
+                if (result.status === 'FAILED') {
+                    showLeave(false);
+                    fail(result.message || 'Carry over failed. Tables that already finished were saved.', result.label ? ('Retry ' + result.label) : 'Retry this table', typeof result.step === 'number' ? result.step : step, result.offset || 0);
+                    return;
+                }
+                if (result.finished) {
+                    succeed(result);
+                    return;
+                }
+                if (result.claim === 'active') {
+                    showLeave(false);
+                    paint(result, tableText(result));
+                    setTimeout(function() { resume(typeof result.step === 'number' ? result.step : step, result.offset || 0); }, 2000);
+                    return;
+                }
+                showLeave(false);
+                go(typeof result.step === 'number' ? result.step : step, typeof result.offset === 'number' ? result.offset : offset);
+            });
+        }
+        function go(step, offset) {
+            if (stopped) {
+                return;
+            }
+            place.step = step;
+            place.offset = offset || 0;
+            var body = $.extend({}, payload, {step: step, offset: offset || 0, runId: runId});
+            if (onlyStep !== null) {
+                body.onlyStep = onlyStep;
+            }
+            paint(null);
+            $.wms.executeExternalPost(workUrl, JSON.stringify(body)).done(function (result) {
+                if (stopped) {
+                    return;
+                }
+                if (result && typeof result.step === "number") {
+                    place.step = result.step;
+                    place.offset = result.offset || 0;
+                }
+                if (!result || result.status === 'ERROR') {
+                    paint(null);
+                    setTimeout(function() { resume(step, offset); }, 2000);
+                    return;
+                }
+                if (result.status === 'CANCELLED') {
+                    stopped = true;
+                    showLeave(false);
+                    __carryClear(hooks.storageKey);
+                    if (hooks.approvalId) {
+                        location.reload();
+                    }
+                    return;
+                }
+                if (result.status === 'QUEUED') {
+                    showLeave(true);
+                    paint(result, queuedText(result));
+                    setTimeout(function() { resume(typeof result.step === 'number' ? result.step : step, typeof result.offset === 'number' ? result.offset : offset); }, 2000);
+                    return;
+                }
+                if (result.status === 'BUSY') {
+                    showLeave(false);
+                    if (result.reason === 'office') {
+                        fail(result.message || 'A carry over for this field office is already in progress.', 'Retry carry over', step, offset, true);
+                        return;
+                    }
+                    paint(result, tableText(result));
+                    setTimeout(function() { resume(typeof result.step === 'number' ? result.step : step, typeof result.offset === 'number' ? result.offset : offset); }, 2000);
                     return;
                 }
                 if (result.status !== 'SUCCESS') {
-                    var failedStep = (typeof result.step === 'number') ? result.step : step;
-                    if (typeof result.total === 'number') {
-                        knownTotal = result.total;
-                    }
-                    __carryRetry = function() {
-                        __resetCarryOverModal();
-                        go(failedStep);
-                    };
-                    __showCarryOverError(result.message || 'Carry over failed. Tables that already finished were saved.', result.label ? ('Retry ' + result.label) : 'Retry this table');
+                    fail(result.message || 'Carry over failed. Tables that already finished were saved.', result.label ? ('Retry ' + result.label) : 'Retry this table', typeof result.step === 'number' ? result.step : step, typeof result.offset === 'number' ? result.offset : offset);
                     return;
                 }
-                var total = result.total || 1;
-                knownTotal = total;
-                var done = result.done || (step + 1);
-                __setCarryOverProgress(done, total, (result.label || 'Table') + ' complete (' + done + ' of ' + total + ').');
-                if (result.finished) {
-                    __finishCarryOver();
+                if (!result.finished && result.step === step && Number(result.offset) === Number(offset || 0) && result.tick === seenTick) {
+                    fail(result.message || 'Carry over did not advance. Tables that already finished were saved.', result.label ? ('Retry ' + result.label) : 'Retry this table', step, offset);
                     return;
                 }
-                go(step + 1);
+                seenTick = result.tick;
+                succeed(result);
             });
         }
-        go(0);
+        go(onlyStep === null ? 0 : onlyStep, 0);
     }
 
     function __nextCarryMonth(ym) {
@@ -1144,17 +1400,25 @@ $.wms.reports = (function() {
                                 __resetCarryOverModal();
                                 switch(data_form_table){
                                     case "F5" :
-                                        __runCmisCarryOver('/ppa-cmis-api_origin/wsv1/api/migrate_trigger?submit=yes', {
+                                        __runCmisCarryOver(__carryOverWorkUrl('wsv1/api/migrate_trigger?submit=yes'), '/ppa-cmis-api_origin/wsv1/api/migrate_trigger?submit=yes', {
                                             field_office: field,
                                             Y_M: data_ym,
                                             officeId: officeId
+                                        }, {
+                                            storageKey: 'cmis-carry:' + field + ':' + data_ym + ':F5',
+                                            approvalId: data_id,
+                                            formTable: 'F5'
                                         });
                                     break;
                                     case "F21" :
-                                        __runCmisCarryOver('/ppa-cmis-api_origin/wsv1/api/migrate_trigger_f21?submit=yes', {
+                                        __runCmisCarryOver(__carryOverWorkUrl('wsv1/api/migrate_trigger_f21?submit=yes'), '/ppa-cmis-api_origin/wsv1/api/migrate_trigger_f21?submit=yes', {
                                             field_office: field,
                                             Y_M: data_ym,
                                             officeId: officeId
+                                        }, {
+                                            storageKey: 'cmis-carry:' + field + ':' + data_ym + ':F21',
+                                            approvalId: data_id,
+                                            formTable: 'F21'
                                         });
                                     break;
                                     case "F44" :
@@ -1233,10 +1497,15 @@ $.wms.reports = (function() {
     }
 
 
+    window.__runCmisCarryOver = __runCmisCarryOver;
+    window.__carryOverWorkUrl = __carryOverWorkUrl;
+
     return {
         attachF5PCS : __attachF5PCS,
         attachF21PCS : __attachF21PCS,
         form_lock : __form_lock,
         form_review : __form_review,
+        runCmisCarryOver : __runCmisCarryOver,
+        carryOverWorkUrl : __carryOverWorkUrl,
     };
 }());

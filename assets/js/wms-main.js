@@ -26,6 +26,8 @@ var Expansion_port = __cmis_local ? "8001" : "8000";
 var Expansion_api = __cmis_local
     ? (__cmis_proto + "127.0.0.1:" + Expansion_port + "/")
     : (__cmis_proto + window.location.hostname + "/" + Expansion_port + "/");
+/* Carry-over chunks only. Status reads stay on /ppa-cmis-api_origin/. */
+var CarryOver_api = "/ppa-cmis-carryover/";
 
 window.__cmisFileToken = window.__cmisFileToken || '';
 

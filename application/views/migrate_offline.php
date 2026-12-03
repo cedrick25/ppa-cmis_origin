@@ -123,45 +123,32 @@
     		
     		$.wms.widget.attachWidgetEvent();
     		
-    		var manualRoutes = {
-    			"btn-migrate": "migrate_offline",
-    			"btn-F5T1": "migrate_f5t1",
-    			"btn-F5T3": "migrate_f5t3",
-    			"btn-F5T5": "migrate_f5t5",
-    			"btn-F5T7": "migrate_f5t7",
-    			"btn-F5T10": "migrate_f5t10",
-    			"btn-F5T12": "migrate_f5t12",
-    			"btn-F21T1": "migrate_f21t1",
-    			"btn-F21T3": "migrate_f21t3",
-    			"btn-F21T5": "migrate_f21t5",
-    			"btn-F21T7_PAROL": "migrate_f21t7_parol",
-    			"btn-F21T7_PARDON": "migrate_f21t7_pardon",
-    			"btn-F21T10_PAROL": "migrate_f21t10_parol",
-    			"btn-F21T10_PARDON": "migrate_f21t10_pardon",
-    			"btn-F21T12_PAROL": "migrate_f21t12_parol",
-    			"btn-F21T12_PARDON": "migrate_f21t12_pardon",
-    			"btn-F21T14_PAROL": "migrate_f21t14_parol",
-    			"btn-F21T14_PARDON": "migrate_f21t14_pardon"
+    		var manualPlans = {
+    			"btn-migrate": {chain: true},
+    			"btn-F5T1": {form: "F5", step: 0},
+    			"btn-F5T3": {form: "F5", step: 1},
+    			"btn-F5T5": {form: "F5", step: 2},
+    			"btn-F5T7": {form: "F5", step: 3},
+    			"btn-F5T10": {form: "F5", step: 4},
+    			"btn-F5T12": {form: "F5", step: 5},
+    			"btn-F21T1": {form: "F21", step: 0},
+    			"btn-F21T3": {form: "F21", step: 1},
+    			"btn-F21T5": {form: "F21", step: 2},
+    			"btn-F21T7_PARDON": {form: "F21", step: 3},
+    			"btn-F21T7_PAROL": {form: "F21", step: 4},
+    			"btn-F21T10_PARDON": {form: "F21", step: 5},
+    			"btn-F21T10_PAROL": {form: "F21", step: 6},
+    			"btn-F21T12_PARDON": {form: "F21", step: 7},
+    			"btn-F21T12_PAROL": {form: "F21", step: 8},
+    			"btn-F21T14_PARDON": {form: "F21", step: 9},
+    			"btn-F21T14_PAROL": {form: "F21", step: 10}
     		};
-    		var manualButtonSelector = "." + Object.keys(manualRoutes).join(", .");
+    		var manualButtonSelector = "." + Object.keys(manualPlans).join(", .");
     		var manualRunning = false;
     		var manualPct = 0;
     		var manualStatus = "Starting carry over...";
-    		var manualSettled = false;
-
-    		function manualPercent(progress) {
-    			var tables = progress.tables > 0 ? progress.tables : 1;
-    			var table = progress.table > 0 ? progress.table : 1;
-    			var fraction = progress.total > 0 ? (progress.done / progress.total) : 1;
-    			var pct = Math.round((((table - 1) + fraction) / tables) * 100);
-    			if (pct < 0) {
-    				return 0;
-    			}
-    			if (pct > 100) {
-    				return 100;
-    			}
-    			return pct;
-    		}
+    		var manualJob = null;
+    		var manualMisses = 0;
 
     		function manualSetBar(pct, label, color) {
     			manualPct = pct;
@@ -171,129 +158,117 @@
     			$("#manual-status").text(label);
     		}
 
-    		function manualProgressText(progress) {
-    			var text = progress.label || "Carry over";
-    			if (progress.total > 0) {
-    				text += ", docket " + progress.done + " of " + progress.total;
+    		function manualFraction(result) {
+    			if (!result || !(result.total > 0)) {
+    				return 0;
+    			}
+    			var inner = 0;
+    			if (!result.tableFinished && result.sliceTotal > 0) {
+    				inner = Math.min(1, (result.sliceDone || 0) / result.sliceTotal);
+    			}
+    			return ((result.done || 0) + (result.tableFinished ? 0 : inner)) / result.total;
+    		}
+
+    		function manualPercentFor(form, onlyStep, result) {
+    			var frac = manualFraction(result);
+    			var pct;
+    			if (typeof onlyStep === "number") {
+    				pct = Math.round(frac * 100);
+    			} else if (form === "F21") {
+    				pct = Math.round(((6 + (frac * 11)) / 17) * 100);
     			} else {
-    				text += ", no dockets to carry over";
+    				pct = Math.round(((frac * 6) / 17) * 100);
     			}
-    			if (progress.tables > 1) {
-    				text += " (table " + progress.table + " of " + progress.tables + ")";
+    			if (pct < 0) {
+    				return 0;
     			}
-    			return text;
+    			if (pct > 100) {
+    				return 100;
+    			}
+    			return pct;
     		}
 
-    		function manualHandleLine(line) {
-    			try {
-    				var progress = line.match(/@@PROGRESS@@\s*(\{.*\})/);
-    				if (progress) {
-    					var data = JSON.parse(progress[1]);
-    					manualSetBar(manualPercent(data), manualProgressText(data), "#337ab7");
-    					return;
-    				}
-    				var done = line.match(/@@DONE@@\s*(\{.*\})/);
-    				if (done) {
-    					manualSettled = true;
-    					var doneData = JSON.parse(done[1]);
-    					manualSetBar(100, doneData.message || "Carry over finished.", "#5cb85c");
-    					return;
-    				}
-    				var failed = line.match(/@@FAILED@@\s*(\{.*\})/);
-    				if (failed) {
-    					manualSettled = true;
-    					var failedData = JSON.parse(failed[1]);
-    					manualSetBar(manualPct, failedData.message || "Carry over failed.", "#d9534f");
-    				}
-    			} catch (e) {}
+    		function manualRelease() {
+    			manualRunning = false;
+    			$(manualButtonSelector).prop("disabled", false);
     		}
 
-    		function manualConsume(text) {
-    			text.split("\n").forEach(function(line) {
-    				if (line.indexOf("@@") !== -1) {
-    					manualHandleLine(line);
+    		function manualStart(form, onlyStep, field, date, officeId) {
+    			var endpoint = form === "F21" ? "migrate_trigger_f21" : "migrate_trigger";
+    			var same = manualJob && manualJob.form === form && manualJob.onlyStep === onlyStep && manualJob.field === field && manualJob.date === date && !manualJob.done;
+    			var runId = same ? manualJob.runId : "";
+    			manualJob = {form: form, onlyStep: onlyStep, field: field, date: date, runId: runId, done: false};
+    			__runCmisCarryOver(
+    				__carryOverWorkUrl("wsv1/api/" + endpoint + "?submit=yes"),
+    				"/ppa-cmis-api_origin/wsv1/api/" + endpoint + "?submit=yes",
+    				{field_office: field, Y_M: date, officeId: officeId},
+    				{
+    					onlyStep: onlyStep,
+    					runId: runId || undefined,
+    					storageKey: "cmis-carry:" + field + ":" + date + ":" + form + ":" + (onlyStep === null ? "all" : String(onlyStep)),
+    					onRun: function(id) { manualJob.runId = id; },
+    					setProgress: function(result, label) {
+    						var pct = result ? manualPercentFor(form, onlyStep, result) : manualPct;
+    						manualSetBar(pct, label || manualStatus, "#337ab7");
+    					},
+    					onFinished: function(result) {
+    						manualJob.done = true;
+    						manualMisses += (result && result.ppisMisses) ? result.ppisMisses : 0;
+    						if (onlyStep === null && form === "F5") {
+    							manualSetBar(Math.round((6 / 17) * 100), "Form 5 complete. Starting Form 21...", "#337ab7");
+    							manualStart("F21", null, field, date, officeId);
+    							return;
+    						}
+    						var message = "Carry over finished.";
+    						if (manualMisses === 1) {
+    							message += " 1 docket was not created in PPIS.";
+    						} else if (manualMisses > 1) {
+    							message += " " + manualMisses + " dockets were not created in PPIS.";
+    						}
+    						manualSetBar(100, message, "#5cb85c");
+    						manualRelease();
+    					},
+    					onError: function(message) {
+    						manualSetBar(manualPct, message || "Carry over failed. Dockets already copied were saved.", "#d9534f");
+    						manualRelease();
+    					}
     				}
-    			});
+    			);
     		}
 
-    		function manualRun(endpoint) {
+    		$(manualButtonSelector).unbind("click").on("click", function() {
     			if (manualRunning) {
+    				return;
+    			}
+    			var plan = null;
+    			var className = this.className.split(/\s+/);
+    			for (var i = 0; i < className.length; i++) {
+    				if (manualPlans[className[i]]) {
+    					plan = manualPlans[className[i]];
+    				}
+    			}
+    			if (!plan) {
     				return;
     			}
     			var field = $.trim($("#filter_office").val() || "");
     			var date = $.trim($("#filter_date").val() || "");
     			if (!field || !/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(date)) {
-    				manualSettled = true;
     				manualSetBar(0, "Choose a field office and year-month before carry over.", "#d9534f");
     				return;
     			}
-    			manualRunning = true;
-    			manualSettled = false;
-    			manualPct = 0;
-    			$(manualButtonSelector).prop("disabled", true);
-    			manualSetBar(0, "Starting carry over...", "#337ab7");
-    			var officeId = $("#filter_office").find(":selected").data("id") || "";
-    			officeId = $.trim(String(officeId));
+    			var officeId = $.trim(String($("#filter_office").find(":selected").data("id") || ""));
     			if (officeId === "ALL") {
     				officeId = "";
     			}
-    			var url = "/ppa-cmis-api_origin/wsv1/api/" + endpoint + "?submit=yes&field=" + encodeURIComponent(field) + "&date=" + encodeURIComponent(date);
-    			if (officeId) {
-    				url += "&officeId=" + encodeURIComponent(officeId);
-    			}
-    			fetch(url).then(function(response) {
-    				if (!response.ok || !response.body || !response.body.getReader) {
-    					return response.text().then(function(text) {
-    						manualConsume(text);
-    						if (!manualSettled) {
-    							manualSetBar(manualPct, "Carry over stopped at " + manualStatus + ". Dockets already copied were saved.", "#d9534f");
-    						}
-    					});
-    				}
-    				var reader = response.body.getReader();
-    				var decoder = new TextDecoder();
-    				var buffer = "";
-    				function pump() {
-    					return reader.read().then(function(result) {
-    						if (result.value) {
-    							buffer += decoder.decode(result.value, {stream: !result.done});
-    							var lines = buffer.split("\n");
-    							buffer = lines.pop();
-    							lines.forEach(manualHandleLine);
-    						}
-    						if (result.done) {
-    							if (buffer) {
-    								manualHandleLine(buffer);
-    							}
-    							if (!manualSettled) {
-    								manualSetBar(manualPct, "Carry over stopped at " + manualStatus + ". Dockets already copied were saved.", "#d9534f");
-    							}
-    							return;
-    						}
-    						return pump();
-    					});
-    				}
-    				return pump();
-    			}).catch(function() {
-    				if (!manualSettled) {
-    					manualSetBar(manualPct, "Carry over stopped at " + manualStatus + ". Dockets already copied were saved.", "#d9534f");
-    				}
-    			}).then(function() {
-    				manualRunning = false;
-    				$(manualButtonSelector).prop("disabled", false);
-    			});
-    		}
-
-    		$(manualButtonSelector).unbind("click").on("click", function() {
-    			var route = "";
-    			var className = this.className.split(/\s+/);
-    			for (var i = 0; i < className.length; i++) {
-    				if (manualRoutes[className[i]]) {
-    					route = manualRoutes[className[i]];
-    				}
-    			}
-    			if (route) {
-    				manualRun(route);
+    			manualRunning = true;
+    			manualPct = 0;
+    			manualMisses = 0;
+    			$(manualButtonSelector).prop("disabled", true);
+    			manualSetBar(0, "Starting carry over...", "#337ab7");
+    			if (plan.chain) {
+    				manualStart("F5", null, field, date, officeId);
+    			} else {
+    				manualStart(plan.form, plan.step, field, date, officeId);
     			}
     		});
         }, 200);

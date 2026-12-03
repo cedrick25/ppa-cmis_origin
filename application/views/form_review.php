@@ -52,10 +52,11 @@
                 <strong>Processing!</strong> "Thank you for your patience. We are currently processing your carryover request. Please note that this may take some time due to high demand. We apologize for the delay and appreciate your understanding. If you have any urgent concerns, please feel free to reach out to our customer support team."<br><br>
                 "When waiting for processing carryover, please be patient as it may take up to 1 hour to complete, but it could be completed in as little as 5 minutes.. Thank you for your understanding and patience." <i class="fa fa-refresh fa-spin fa-1x fa-fw"></i>
               </div>
-              <p id="carryover-status">Starting carry over...</p>
-              <div id="carryover-track">
-                <div id="carryover-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0%</div>
-              </div>
+			<p id="carryover-status">Starting carry over...</p>
+			<div id="carryover-track">
+			  <div id="carryover-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0%</div>
+			</div>
+			<button type="button" class="btn btn-default" id="carryover-leave" style="display:none;margin-top:12px;">Close</button>
             </div>
             <div id="carryover-error" class="alert alert-danger" style="display:none;margin-bottom:0;"></div>
         </div>
