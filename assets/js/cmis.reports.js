@@ -1171,8 +1171,14 @@ $.wms.reports = (function() {
                 body.onlyStep = onlyStep;
             }
             paint(null);
-            $.wms.executeExternalPost(workUrl, JSON.stringify(body)).done(function (result) {
+            var posted = JSON.stringify(body);
+            function send(url, canFallBack) {
+            $.wms.executeExternalPost(url, posted).done(function (result) {
                 if (stopped) {
+                    return;
+                }
+                if ((!result || result.status === 'ERROR') && canFallBack && url !== statusUrl) {
+                    send(statusUrl, false);
                     return;
                 }
                 if (result && typeof result.step === "number") {
@@ -1220,6 +1226,8 @@ $.wms.reports = (function() {
                 seenTick = result.tick;
                 succeed(result);
             });
+            }
+            send(workUrl, true);
         }
         go(onlyStep === null ? 0 : onlyStep, 0);
     }
