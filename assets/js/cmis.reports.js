@@ -1038,7 +1038,9 @@ $.wms.reports = (function() {
                     __resetCarryOverModal();
                 }
                 if (startAgain) {
-                    go(step, offset);
+                    place.step = step;
+                    place.offset = offset || 0;
+                    begin();
                 } else {
                     resume(step, offset);
                 }
@@ -1095,6 +1097,55 @@ $.wms.reports = (function() {
             paint(result, tableText(result));
             go(result.step, result.offset);
         }
+        function follow(result, step, offset) {
+            if (stopped) {
+                return;
+            }
+            if (result && typeof result.step === "number") {
+                place.step = result.step;
+                place.offset = result.offset || 0;
+            }
+            if (!result || result.status === 'ERROR') {
+                paint(null);
+                setTimeout(function() { resume(step, offset); }, 2000);
+                return;
+            }
+            if (result.status === 'CANCELLED') {
+                stopped = true;
+                showLeave(false);
+                __carryClear(hooks.storageKey);
+                if (hooks.approvalId) {
+                    location.reload();
+                }
+                return;
+            }
+            if (result.status === 'BUSY' && result.reason === 'office') {
+                fail(result.message || 'A carry over for this field office is already in progress.', 'Retry carry over', step, offset, true);
+                return;
+            }
+            if (result.status === 'FAILED') {
+                showLeave(false);
+                fail(result.message || 'Carry over failed. Tables that already finished were saved.', result.label ? ('Retry ' + result.label) : 'Retry this table', typeof result.step === 'number' ? result.step : step, result.offset || 0);
+                return;
+            }
+            if (result.finished) {
+                succeed(result);
+                return;
+            }
+            if (result.ready) {
+                showLeave(false);
+                go(typeof result.step === 'number' ? result.step : step, typeof result.offset === 'number' ? result.offset : offset);
+                return;
+            }
+            if (result.status === 'QUEUED') {
+                showLeave(true);
+                paint(result, queuedText(result));
+            } else {
+                showLeave(false);
+                paint(result, tableText(result));
+            }
+            setTimeout(function() { resume(typeof result.step === 'number' ? result.step : step, typeof result.offset === 'number' ? result.offset : offset); }, 2000);
+        }
         function resume(step, offset) {
             if (stopped) {
                 return;
@@ -1106,58 +1157,19 @@ $.wms.reports = (function() {
                 body.onlyStep = onlyStep;
             }
             $.wms.executeExternalPost(statusUrl, JSON.stringify(body)).done(function (result) {
-                if (stopped) {
-                    return;
-                }
-                if (result && typeof result.step === "number") {
-                    place.step = result.step;
-                    place.offset = result.offset || 0;
-                }
-                if (!result || result.status === 'ERROR') {
-                    paint(null);
-                    setTimeout(function() { resume(step, offset); }, 2000);
-                    return;
-                }
-                if (result.status === 'CANCELLED') {
-                    stopped = true;
-                    showLeave(false);
-                    __carryClear(hooks.storageKey);
-                    if (hooks.approvalId) {
-                        location.reload();
-                    }
-                    return;
-                }
-                if (result.status === 'BUSY' && result.reason === 'office') {
-                    fail(result.message || 'A carry over for this field office is already in progress.', 'Retry carry over', step, offset, true);
-                    return;
-                }
-                if (result.status === 'QUEUED') {
-                    showLeave(true);
-                    paint(result, queuedText(result));
-                    if ((result.position || 1) === 1) {
-                        setTimeout(function() { go(result.step, result.offset); }, 2000);
-                    } else {
-                        setTimeout(function() { resume(result.step, result.offset); }, 2000);
-                    }
-                    return;
-                }
-                if (result.status === 'FAILED') {
-                    showLeave(false);
-                    fail(result.message || 'Carry over failed. Tables that already finished were saved.', result.label ? ('Retry ' + result.label) : 'Retry this table', typeof result.step === 'number' ? result.step : step, result.offset || 0);
-                    return;
-                }
-                if (result.finished) {
-                    succeed(result);
-                    return;
-                }
-                if (result.claim === 'active') {
-                    showLeave(false);
-                    paint(result, tableText(result));
-                    setTimeout(function() { resume(typeof result.step === 'number' ? result.step : step, result.offset || 0); }, 2000);
-                    return;
-                }
-                showLeave(false);
-                go(typeof result.step === 'number' ? result.step : step, typeof result.offset === 'number' ? result.offset : offset);
+                follow(result, step, offset);
+            });
+        }
+        function begin() {
+            if (stopped) {
+                return;
+            }
+            var body = $.extend({}, payload, {step: place.step, offset: place.offset || 0, runId: runId, action: 'enqueue'});
+            if (onlyStep !== null) {
+                body.onlyStep = onlyStep;
+            }
+            $.wms.executeExternalPost(statusUrl, JSON.stringify(body)).done(function (result) {
+                follow(result, place.step, place.offset || 0);
             });
         }
         function go(step, offset) {
@@ -1229,7 +1241,7 @@ $.wms.reports = (function() {
             }
             send(workUrl, true);
         }
-        go(onlyStep === null ? 0 : onlyStep, 0);
+        begin();
     }
 
     function __nextCarryMonth(ym) {

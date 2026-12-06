@@ -6,9 +6,9 @@
 			</div>
 			<div class="panel-body">
 				
-				<div class="form-group col-md-4">
+				<div class="form-group col-md-5">
 					<b>Field Office:</b><br/>
-		              <select class="form-control select2  sel_field_office" id="filter_office">
+		              <select class="form-control select2 sel_field_office" id="filter_office" multiple="multiple">
 		              </select>	
 	              	
               	</div>
@@ -18,9 +18,12 @@
 		            <input name="Date" id="filter_date" class="sel_date date-picker form-control" value="" />
 		            
             	</div>
-            	<div class="form-group col-md-1">
+            	<div class="form-group col-md-2">
             		<br/>
     				<button type="button" class="btn btn-primary btn-migrate">Migrate</button>  
+				</div>
+				<div class="form-group col-md-12">
+					<span class="text-muted">Two offices run at a time. Further offices wait in line and start on their own. Leave this window open.</span>
 				</div>
 
             	<div class="form-group">
