@@ -8,7 +8,8 @@
 				
 				<div class="form-group col-md-5">
 					<b>Field Office:</b><br/>
-		              <select class="form-control select2 sel_field_office" id="filter_office" multiple="multiple">
+		              <select class="form-control sel_field_office" id="filter_office">
+		              	<option value="">Select field office</option>
 		              </select>	
 	              	
               	</div>
@@ -22,10 +23,6 @@
             		<br/>
     				<button type="button" class="btn btn-primary btn-migrate">Migrate</button>  
 				</div>
-				<div class="form-group col-md-12">
-					<span class="text-muted">Two offices run at a time. Further offices wait in line and start on their own. Leave this window open.</span>
-				</div>
-
             	<div class="form-group">
 		          	<table class="table table-bordered table-darker text-nowrap" style="width:70%">
 			            <thead class="small tb-header">

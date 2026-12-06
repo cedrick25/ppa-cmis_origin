@@ -5,6 +5,10 @@
   .manual-office { margin: 0 0 14px; }
   .manual-track { height: 24px; border-radius: 4px; background: #e9ecef; overflow: hidden; }
   .manual-bar { height: 24px; width: 0%; background: #337ab7; color: #fff; text-align: center; line-height: 24px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #manual-progress-modal .modal-body { max-height: 70vh; overflow-y: auto; }
+  .manual-fold { margin-top: 10px; }
+  .manual-fold > a { display: block; font-weight: 700; }
+  #manual-add-modal { z-index: 1060; }
 </style> 
 
 <body style="background-color: #f1f1f1;">
@@ -70,10 +74,7 @@
 
 
 	          			<?php $this->load->view('widgets/'.$widget); ?>
-	          			<div id="manual-carry" style="display:none;">
-	          				<p id="manual-note"></p>
-	          				<div id="manual-rows"></div>
-	          			</div> 
+	          			<p id="manual-note"></p> 
 	          		 
 	          			<div class="form_loader hidden"><h2><i class="fa fa-refresh fa-spin fa-1x fa-fw spin"></i> Processing.... </h2></div>
 	          			<div class="result_form">
@@ -106,6 +107,59 @@
 
 
 
+</div>
+
+<div class="modal fade" id="manual-progress-modal" role="dialog" data-backdrop="static" data-keyboard="false">
+	<div class="modal-dialog">
+		<div class="modal-content">
+			<div class="modal-header tb-header">
+				<button type="button" class="close" data-dismiss="modal">&times;</button>
+				<h4 class="modal-title"><b>Migration progress</b></h4>
+			</div>
+			<div class="modal-body">
+				<p class="text-muted">Leave this window open.</p>
+				<p id="manual-progress-note"></p>
+				<p id="manual-idle" class="text-muted" style="display:none;">No field office is running.</p>
+				<div id="manual-rows"></div>
+				<div id="manual-queued-wrap" class="manual-fold" style="display:none;">
+					<a data-toggle="collapse" href="#manual-queued">Queued (<span class="manual-fold-count">0</span>)</a>
+					<div id="manual-queued" class="collapse"></div>
+				</div>
+				<div id="manual-done-wrap" class="manual-fold" style="display:none;">
+					<a data-toggle="collapse" href="#manual-done">Completed (<span class="manual-fold-count">0</span>)</a>
+					<div id="manual-done" class="collapse"></div>
+				</div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn btn-primary" id="manual-add-office-btn">Add Field Office</button>
+				<button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
+			</div>
+		</div>
+	</div>
+</div>
+
+<div class="modal fade" id="manual-add-modal" role="dialog" data-backdrop="static" data-keyboard="false">
+	<div class="modal-dialog">
+		<div class="modal-content">
+			<div class="modal-header tb-header">
+				<button type="button" class="close" data-dismiss="modal">&times;</button>
+				<h4 class="modal-title"><b>Add Field Office</b></h4>
+			</div>
+			<div class="modal-body">
+				<p id="manual-add-message"></p>
+				<div class="form-group" style="margin-bottom:0;">
+					<b>Field Office:</b><br/>
+					<select class="form-control" id="manual-add-office"></select>
+				</div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+				<button type="button" class="btn btn-primary" id="manual-add-confirm">Add</button>
+			</div>
+		</div>
+	</div>
+</div>
+
 </body>
 <?php $this->load->view('templates/footer.php'); ?> 
 
@@ -118,7 +172,6 @@
     		$(".loading-data").fadeOut();
 
     		$('.filter-modal select').css('width', '100%')
-    		$("#filter_office").select2({width: "100%", placeholder: "Select field offices"})
     		
     		$.wms.widget.attachWidgetEvent();
     		
@@ -145,10 +198,24 @@
     		var manualButtonSelector = "." + Object.keys(manualPlans).join(", .");
     		var manualJobs = {};
     		var manualSeq = 0;
+    		var manualSession = null;
 
     		function manualNote(text) {
-    			$("#manual-carry").show();
     			$("#manual-note").text(text || "");
+    		}
+
+    		function manualActiveCount() {
+    			var count = 0;
+    			for (var field in manualJobs) {
+    				if (manualJobs[field] && !manualJobs[field].done) {
+    					count += 1;
+    				}
+    			}
+    			return count;
+    		}
+
+    		function manualShowProgress() {
+    			$("#manual-progress-modal").modal({backdrop: "static", keyboard: false, show: true});
     		}
 
     		function manualEnsureRow(field) {
@@ -163,14 +230,32 @@
     				));
     				$("#manual-rows").append(row);
     			}
-    			$("#manual-carry").show();
     			return $("#" + job.rowId);
+    		}
+
+    		function manualFold(wrap, body) {
+    			var count = $(body).children().length;
+    			$(wrap).toggle(count > 0);
+    			$(wrap).find(".manual-fold-count").text(count);
+    		}
+
+    		function manualPlace(field) {
+    			var job = manualJobs[field];
+    			var row = $("#" + job.rowId);
+    			var bucket = job.done ? "#manual-done" : (job.queued ? "#manual-queued" : "#manual-rows");
+    			if (row.parent().is(bucket) === false) {
+    				$(bucket).append(row);
+    			}
+    			manualFold("#manual-queued-wrap", "#manual-queued");
+    			manualFold("#manual-done-wrap", "#manual-done");
+    			$("#manual-idle").toggle($("#manual-rows").children().length === 0);
     		}
 
     		function manualSetRow(field, pct, label, color) {
     			var row = manualEnsureRow(field);
     			row.find(".manual-bar").css({width: pct + "%", background: color || "#337ab7"}).text(pct + "%").attr("aria-valuenow", pct);
     			row.find(".manual-status").text(label);
+    			manualPlace(field);
     		}
 
     		function manualFraction(result) {
@@ -203,17 +288,28 @@
     			return pct;
     		}
 
-    		function manualOfficeList() {
-    			var offices = [];
-    			$("#filter_office option:selected").each(function() {
-    				var field = $.trim($(this).val() || "");
-    				var officeId = $.trim(String($(this).data("id") || ""));
-    				if (!field || field === "ALL" || officeId === "ALL") {
-    					return;
-    				}
-    				offices.push({field: field, officeId: officeId});
-    			});
-    			return offices;
+    		function manualOfficeFrom(option) {
+    			var field = $.trim(option.val() || "");
+    			var officeId = $.trim(String(option.data("id") || ""));
+    			if (!field || field === "ALL" || officeId === "ALL") {
+    				return null;
+    			}
+    			return {field: field, officeId: officeId};
+    		}
+
+    		function manualLaunch(plan, office, date) {
+    			manualSession = {plan: plan, date: date};
+    			if (plan.chain) {
+    				manualStart("F5", null, office.field, date, office.officeId, true);
+    			} else {
+    				manualStart(plan.form, plan.step, office.field, date, office.officeId, true);
+    			}
+    			if (manualActiveCount() >= 3) {
+    				manualJobs[office.field].queued = true;
+    				$("#manual-progress-note").text(office.field + " is queued. From this office on, further field offices wait in line and start when a running office finishes.");
+    				manualSetRow(office.field, 0, office.field + " — Queued. This office starts when a running office finishes.", "#f0ad4e");
+    			}
+    			manualShowProgress();
     		}
 
     		function manualStart(form, onlyStep, field, date, officeId, fresh) {
@@ -227,6 +323,7 @@
     				date: date,
     				runId: runId,
     				done: false,
+    				queued: fresh ? false : !!existing.queued,
     				misses: fresh ? 0 : (existing.misses || 0),
     				pct: fresh ? 0 : (existing.pct || 0),
     				rowId: existing.rowId || ""
@@ -251,19 +348,24 @@
     						if (label) {
     							job.label = field + " — " + label;
     						}
-    						manualSetRow(field, pct, job.label || (field + " — Starting carry over..."), "#337ab7");
+    						if (result) {
+    							job.queued = result.status === "QUEUED";
+    						}
+    						manualSetRow(field, pct, job.label || (field + " — Starting carry over..."), job.queued ? "#f0ad4e" : "#337ab7");
     					},
     					onFinished: function(result) {
     						var job = manualJobs[field];
     						job.misses += (result && result.ppisMisses) ? result.ppisMisses : 0;
     						if (onlyStep === null && form === "F5") {
     							job.done = false;
+    							job.queued = false;
     							job.pct = Math.round((6 / 17) * 100);
     							manualSetRow(field, job.pct, field + " — Form 5 complete. Starting Form 21...", "#337ab7");
     							manualStart("F21", null, field, date, officeId, false);
     							return;
     						}
     						job.done = true;
+    						job.queued = false;
     						var message = field + " — Carry over finished.";
     						if (job.misses === 1) {
     							message += " 1 docket was not created in PPIS.";
@@ -275,6 +377,7 @@
     					onError: function(message) {
     						var job = manualJobs[field];
     						job.done = true;
+    						job.queued = false;
     						manualSetRow(field, job.pct || 0, field + " — " + (message || "Carry over failed. Dockets already copied were saved."), "#d9534f");
     					}
     				}
@@ -293,35 +396,81 @@
     				return;
     			}
     			var date = $.trim($("#filter_date").val() || "");
-    			var offices = manualOfficeList();
-    			if (!offices.length || !/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(date)) {
-    				manualNote("Choose a field office and year-month before carry over.");
+    			var office = manualOfficeFrom($("#filter_office option:selected"));
+    			if (!office || !/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(date)) {
+    				manualNote("Choose one field office and a year-month before carry over.");
     				return;
     			}
-    			if (!plan.chain && offices.length !== 1) {
-    				manualNote("Choose one field office for a single table.");
+    			var current = manualJobs[office.field];
+    			if (current && !current.done) {
+    				manualNote(office.field + " is already in this progress.");
+    				manualShowProgress();
     				return;
     			}
     			manualNote("");
-    			var started = 0;
-    			var skipped = 0;
-    			for (var n = 0; n < offices.length; n++) {
-    				var office = offices[n];
-    				var current = manualJobs[office.field];
-    				if (current && !current.done) {
-    					skipped += 1;
-    					continue;
-    				}
-    				started += 1;
-    				if (plan.chain) {
-    					manualStart("F5", null, office.field, date, office.officeId, true);
-    				} else {
-    					manualStart(plan.form, plan.step, office.field, date, office.officeId, true);
+    			manualLaunch(plan, office, date);
+    		});
+
+    		$("#manual-add-modal").on("hidden.bs.modal", function() {
+    			if ($("#manual-progress-modal").is(":visible")) {
+    				$("body").addClass("modal-open");
+    			}
+    		});
+
+    		$("#manual-add-modal").on("show.bs.modal", function() {
+    			var open = $(".modal:visible").length;
+    			var z = 1050 + (10 * open);
+    			$(this).css("z-index", z);
+    			setTimeout(function() {
+    				$(".modal-backdrop").not(".modal-stack").last().css("z-index", z - 1).addClass("modal-stack");
+    			}, 0);
+    		});
+
+    		$("#manual-add-office-btn").on("click", function() {
+    			var taken = {};
+    			for (var field in manualJobs) {
+    				if (manualJobs[field] && !manualJobs[field].done) {
+    					taken[field] = true;
     				}
     			}
-    			if (skipped) {
-    				manualNote(started ? "Offices already in progress were left running." : "Those field offices are already in progress.");
+    			var select = $("#manual-add-office").empty();
+    			$("#filter_office option").each(function() {
+    				var office = manualOfficeFrom($(this));
+    				if (!office || taken[office.field]) {
+    					return;
+    				}
+    				select.append($(this).clone());
+    			});
+    			var queued = manualActiveCount() >= 2;
+    			var message = "You can add another field office to the current progress. Choose the office below. It will show in this progress window.";
+    			if (queued) {
+    				message = "You can add another field office to the current progress. Two offices are already running, so this office and every office after it are queued. They start on their own when a running office finishes. Leave this window open.";
     			}
+    			if (!select.children().length) {
+    				message = "Every field office is already in this progress.";
+    			}
+    			$("#manual-add-message").text(message);
+    			$("#manual-add-confirm").prop("disabled", !select.children().length);
+    			$("#manual-add-modal").modal({backdrop: "static", keyboard: false, show: true});
+    		});
+
+    		$("#manual-add-confirm").on("click", function() {
+    			if (!manualSession) {
+    				return;
+    			}
+    			var office = manualOfficeFrom($("#manual-add-office option:selected"));
+    			var date = $.trim($("#filter_date").val() || "") || manualSession.date;
+    			if (!office || !/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(date)) {
+    				$("#manual-add-message").text("Choose a field office. The year-month on the page must still be set.");
+    				return;
+    			}
+    			var current = manualJobs[office.field];
+    			if (current && !current.done) {
+    				$("#manual-add-message").text(office.field + " is already in this progress.");
+    				return;
+    			}
+    			manualLaunch(manualSession.plan, office, date);
+    			$("#manual-add-modal").modal("hide");
     		});
         }, 200);
    });
