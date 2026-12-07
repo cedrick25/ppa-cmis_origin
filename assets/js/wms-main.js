@@ -6,17 +6,19 @@
 /* Use page protocol so HTTPS CMIS does not trigger mixed-content blocks. */
 var __cmis_proto = window.location.protocol + "//";
 var __cmis_local = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+var __cmis_staging = window.location.hostname === "192.168.1.170";
 /* PPIS via NPM on ppis.probation.gov.ph:
  * /8000/ → 192.168.1.147:8000 (API)
  * /8080/ → 192.168.1.147:8080 (upload/files)
  * Local:   direct http://127.0.0.1:8000 / :8080 (Docket/PPIS)
+ * Staging: http://192.168.1.170 → http://192.168.1.169:8000 / :8080
  */
 var PPIS_path_upload = __cmis_local
     ? (__cmis_proto + "127.0.0.1:8080")
-    : (__cmis_proto + "ppis.probation.gov.ph/8080");
+    : (__cmis_staging ? "http://192.168.1.169:8080" : (__cmis_proto + "ppis.probation.gov.ph/8080"));
 var PPIS_path = __cmis_local
     ? (__cmis_proto + "127.0.0.1:8000")
-    : (__cmis_proto + "ppis.probation.gov.ph/8000");
+    : (__cmis_staging ? "http://192.168.1.169:8000" : (__cmis_proto + "ppis.probation.gov.ph/8000"));
 /* Expansion API — change port only here; call sites use Expansion_api + "<path>".
  * Production: path proxy https://<host>/8000/... (NPM/openresty → Expansion)
  * Local:      direct      http://127.0.0.1:8001/... (Docket/PPIS keeps :8000)
