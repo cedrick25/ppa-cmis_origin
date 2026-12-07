@@ -174,6 +174,20 @@
     		$('.filter-modal select').css('width', '100%')
     		
     		$.wms.widget.attachWidgetEvent();
+
+    		function manualOfficeSelect(select, parent) {
+    			if (select.hasClass("select2-hidden-accessible")) {
+    				select.select2("destroy");
+    			}
+    			var options = { width: "100%" };
+    			if (parent) {
+    				options.dropdownParent = parent;
+    			} else {
+    				options.placeholder = "Select field office";
+    			}
+    			select.select2(options);
+    		}
+    		manualOfficeSelect($("#filter_office"));
     		
     		var manualPlans = {
     			"btn-migrate": {chain: true},
@@ -461,7 +475,11 @@
     					taken[field] = true;
     				}
     			}
-    			var select = $("#manual-add-office").empty();
+    			var select = $("#manual-add-office");
+    			if (select.hasClass("select2-hidden-accessible")) {
+    				select.select2("destroy");
+    			}
+    			select.empty();
     			$("#filter_office option").each(function() {
     				var office = manualOfficeFrom($(this));
     				if (!office || taken[office.field]) {
@@ -479,6 +497,9 @@
     			}
     			$("#manual-add-message").text(message);
     			$("#manual-add-confirm").prop("disabled", !select.children().length);
+    			if (select.children().length) {
+    				manualOfficeSelect(select, $("#manual-add-modal"));
+    			}
     			$("#manual-add-modal").modal({backdrop: "static", keyboard: false, show: true});
     		});
 
