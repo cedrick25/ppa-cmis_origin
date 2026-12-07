@@ -485,7 +485,9 @@
     				if (!office || taken[office.field]) {
     					return;
     				}
-    				select.append($(this).clone());
+    				var copy = $(this).clone();
+    				copy.removeAttr("data-select2-id");
+    				select.append(copy);
     			});
     			var queued = manualActiveCount() >= 2;
     			var message = "You can add another field office to the current progress. Choose the office below. It will show in this progress window.";
