@@ -1322,6 +1322,23 @@ $.wms.reports = (function() {
         var size        = $.wms.urlParam('size')
         var field       = $.wms.urlParam('field')
 
+        function carriedOffice(rowName, rowId) {
+            function blank(value) {
+                var text = String(value || "").trim();
+                var lower = text.toLowerCase();
+                return text === "" || lower === "all" || lower === "null" || lower === "undefined" || text === "0";
+            }
+            var name = blank(rowName) ? "" : String(rowName).trim();
+            var id = blank(rowId) ? "" : String(rowId).trim();
+            if (!name && !blank(field)) {
+                name = String(field).trim();
+            }
+            if (!id && !blank(officeId)) {
+                id = String(officeId).trim();
+            }
+            return {name: name, id: id};
+        }
+
         var FI;
         if (officeId === "ALL") {
             FI = 0;
@@ -1341,8 +1358,10 @@ $.wms.reports = (function() {
             console.log(result)
 
             var data = [];
-            result.response.content.forEach(function(data){
-                data = $.wms.upper($.wms.sanitize(data))
+            result.response.content.forEach(function(row){
+                var officeName = row.fieldOfficeName || "";
+                var officeKey = row.fieldOfficeId || "";
+                var data = $.wms.upper($.wms.sanitize(row));
                 var hide;
                 if (data.approvalStatus === "NEW") {
                     hide = '';
@@ -1357,8 +1376,8 @@ $.wms.reports = (function() {
                     "<td>"+data.approvalDate+"</td>"+
                     "<td>"+data.approvalStatus+"</td>"+
                     "<td>"+data.remarks+"</td>"+
-                    "<td align='center' class='options'> <button class='access_cppo_write btn btn-success btn-sm btn-approve "+hide+"' data-id='"+data.id+"' data-ym='"+data.encodingMonth+"' data-ft='"+data.formTable+"' data-fo='"+data.fieldOfficeName+"'><i class='fa fa-check'></i> Approve</button> "+
-                    "<button class='access_cppo_write btn btn-danger btn-sm btn-reject "+hide+"' data-id='"+data.id+"' data-ym='"+data.encodingMonth+"' data-ft='"+data.formTable+"' data-fo='"+data.fieldOfficeName+"'><i class='fa fa-ban'></i> Reject</button> </td></tr>")
+                    "<td align='center' class='options'> <button class='access_cppo_write btn btn-success btn-sm btn-approve "+hide+"' data-id='"+data.id+"' data-ym='"+data.encodingMonth+"' data-ft='"+data.formTable+"' data-fo='"+encodeURIComponent(officeName)+"' data-foid='"+encodeURIComponent(officeKey)+"'><i class='fa fa-check'></i> Approve</button> "+
+                    "<button class='access_cppo_write btn btn-danger btn-sm btn-reject "+hide+"' data-id='"+data.id+"' data-ym='"+data.encodingMonth+"' data-ft='"+data.formTable+"' data-fo='"+encodeURIComponent(officeName)+"' data-foid='"+encodeURIComponent(officeKey)+"'><i class='fa fa-ban'></i> Reject</button> </td></tr>")
             });
             if ( $.fn.DataTable.isDataTable('#rlist_table') ) {
                 $('#rlist_table').DataTable().destroy();
@@ -1384,7 +1403,8 @@ $.wms.reports = (function() {
                         var data_id = $(this).data("id");
                         var data_ym = $(this).data("ym");
                         var data_form_table = $(this).data("ft");
-                        var data_form_field_office = $(this).data("fo");
+                        var data_form_field_office = decodeURIComponent($(this).attr("data-fo") || "");
+                        var data_form_office_id = decodeURIComponent($(this).attr("data-foid") || "");
                         console.log(data_id);
                         $("#modal-approve").modal();
 
@@ -1418,43 +1438,48 @@ $.wms.reports = (function() {
                                 });
 
                                 __resetCarryOverModal();
+                                var carried = carriedOffice(data_form_field_office, data_form_office_id);
+                                if (!carried.name || ((data_form_table !== "F5" && data_form_table !== "F21" && data_form_table !== "F50") && !carried.id)) {
+                                    __showCarryOverError('This form has no field office, so its dockets were left where they are.');
+                                    return;
+                                }
                                 switch(data_form_table){
                                     case "F5" :
                                         __runCmisCarryOver(__carryOverWorkUrl('wsv1/api/migrate_trigger?submit=yes'), '/ppa-cmis-api_origin/wsv1/api/migrate_trigger?submit=yes', {
-                                            field_office: field,
+                                            field_office: carried.name,
                                             Y_M: data_ym,
-                                            officeId: officeId
+                                            officeId: carried.id
                                         }, {
-                                            storageKey: 'cmis-carry:' + field + ':' + data_ym + ':F5',
+                                            storageKey: 'cmis-carry:' + carried.name + ':' + data_ym + ':F5',
                                             approvalId: data_id,
                                             formTable: 'F5'
                                         });
                                     break;
                                     case "F21" :
                                         __runCmisCarryOver(__carryOverWorkUrl('wsv1/api/migrate_trigger_f21?submit=yes'), '/ppa-cmis-api_origin/wsv1/api/migrate_trigger_f21?submit=yes', {
-                                            field_office: field,
+                                            field_office: carried.name,
                                             Y_M: data_ym,
-                                            officeId: officeId
+                                            officeId: carried.id
                                         }, {
-                                            storageKey: 'cmis-carry:' + field + ':' + data_ym + ':F21',
+                                            storageKey: 'cmis-carry:' + carried.name + ':' + data_ym + ':F21',
                                             approvalId: data_id,
                                             formTable: 'F21'
                                         });
                                     break;
                                     case "F44" :
-                                        __runExpansionCarryOver(['F44t1', 'F44t3', 'F44t5', 'F44t7', 'F44t10', 'F44t12'], officeId, data_ym);
+                                        __runExpansionCarryOver(['F44t1', 'F44t3', 'F44t5', 'F44t7', 'F44t10', 'F44t12'], carried.id, data_ym);
                                     break;
                                     case "F45" :
-                                        __runExpansionCarryOver(['F45t1', 'F45t3', 'F45t5', 'F45t7', 'F45t10', 'F45t12'], officeId, data_ym);
+                                        __runExpansionCarryOver(['F45t1', 'F45t3', 'F45t5', 'F45t7', 'F45t10', 'F45t12'], carried.id, data_ym);
                                     break;
                                     case "F50" :
                                         __finishCarryOver();
                                     break;
                                     case "F51" :
-                                        __runExpansionCarryOver(['F51t1'], officeId, data_ym);
+                                        __runExpansionCarryOver(['F51t1'], carried.id, data_ym);
                                     break;
                                     case "F53" :
-                                        __runExpansionCarryOver(['F53t1', 'F53t3', 'F53t5', 'F53t7', 'F53t9'], officeId, data_ym);
+                                        __runExpansionCarryOver(['F53t1', 'F53t3', 'F53t5', 'F53t7', 'F53t9'], carried.id, data_ym);
                                     break;
                                     default :
                                         __showCarryOverError('This form has no auto carry over.');
@@ -1468,7 +1493,7 @@ $.wms.reports = (function() {
                         var data_id = $(this).data("id");
                         var data_ym = $(this).data("ym");
                         var data_form_table = $(this).data("ft");
-                        var data_form_field_office = $(this).data("fo");
+                        var data_form_field_office = decodeURIComponent($(this).attr("data-fo") || "");
                         console.log(data_id);
                         $("#modal-reject").modal();
 
