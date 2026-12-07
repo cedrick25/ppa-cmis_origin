@@ -1756,7 +1756,7 @@ $.wms.dashboard = (function() {
             $("#navCL").addClass("active");
         }
 
-        if (word.indexOf("user") >= 0){
+        if (word.indexOf("user") >= 0 || word == "ppis_retry"){
             $("#navMT").addClass("active");
         } 
 

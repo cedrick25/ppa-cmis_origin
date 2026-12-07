@@ -144,6 +144,7 @@
                                 <li><a href="backup_restore">Backup & Restore</a></li>
                                 <li><a href="forms">Forms</a></li>
                                 <li><a href="migrate_offline">Migration</a></li>
+                                <li><a href="ppis_retry">PPIS retry</a></li>
                             </ul>
                         </li>
 
