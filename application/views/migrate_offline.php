@@ -239,23 +239,50 @@
     			$(wrap).find(".manual-fold-count").text(count);
     		}
 
+    		function manualKeepVisible(job) {
+    			if (!job.queued) {
+    				return true;
+    			}
+    			var running = false;
+    			for (var name in manualJobs) {
+    				var other = manualJobs[name];
+    				if (other && other.field !== job.field && !other.done && !other.queued) {
+    					running = true;
+    				}
+    			}
+    			return !running && (job.position || 1) <= 1;
+    		}
+
     		function manualPlace(field) {
     			var job = manualJobs[field];
     			var row = $("#" + job.rowId);
-    			var bucket = job.done ? "#manual-done" : (job.queued ? "#manual-queued" : "#manual-rows");
+    			var bucket = "#manual-rows";
+    			if (job.done) {
+    				bucket = "#manual-done";
+    			} else if (job.queued && !manualKeepVisible(job)) {
+    				bucket = "#manual-queued";
+    			}
     			if (row.parent().is(bucket) === false) {
     				$(bucket).append(row);
     			}
+    		}
+
+    		function manualReflow() {
+    			for (var name in manualJobs) {
+    				if (manualJobs[name] && manualJobs[name].rowId) {
+    					manualPlace(name);
+    				}
+    			}
     			manualFold("#manual-queued-wrap", "#manual-queued");
     			manualFold("#manual-done-wrap", "#manual-done");
-    			$("#manual-idle").toggle($("#manual-rows").children().length === 0);
+    			$("#manual-idle").toggle($("#manual-rows").children().length === 0 && $("#manual-queued").children().length === 0);
     		}
 
     		function manualSetRow(field, pct, label, color) {
     			var row = manualEnsureRow(field);
     			row.find(".manual-bar").css({width: pct + "%", background: color || "#337ab7"}).text(pct + "%").attr("aria-valuenow", pct);
     			row.find(".manual-status").text(label);
-    			manualPlace(field);
+    			manualReflow();
     		}
 
     		function manualFraction(result) {
@@ -350,6 +377,7 @@
     						}
     						if (result) {
     							job.queued = result.status === "QUEUED";
+    							job.position = (typeof result.position === "number") ? result.position : 0;
     						}
     						manualSetRow(field, pct, job.label || (field + " — Starting carry over..."), job.queued ? "#f0ad4e" : "#337ab7");
     					},
