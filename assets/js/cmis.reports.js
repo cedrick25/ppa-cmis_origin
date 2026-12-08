@@ -1094,6 +1094,12 @@ $.wms.reports = (function() {
                 }
                 return;
             }
+            if (result.ppisWait) {
+                var waitMs = (typeof result.ppisWaitMs === 'number' && result.ppisWaitMs > 0) ? result.ppisWaitMs : 8000;
+                paint(result, result.message || 'Form rows are saved. Sending docket numbers to PPIS in a few seconds.');
+                setTimeout(function() { go(result.step, result.offset); }, waitMs);
+                return;
+            }
             paint(result, tableText(result));
             go(result.step, result.offset);
         }
